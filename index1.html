@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Smart Live Location Map</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <style>
+    html, body, #map {
+      height: 100%;
+      margin: 0;
+    }
+    #info {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(255, 255, 255, 0.9);
+      padding: 10px;
+      border-radius: 8px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+      font-family: Arial, sans-serif;
+      z-index: 1000;
+    }
+    #warning {
+      position: absolute;
+      bottom: 20px;
+      left: 10px;
+      background: rgba(255, 0, 0, 0.9);
+      color: white;
+      padding: 10px;
+      border-radius: 8px;
+      display: none;
+      z-index: 1000;
+    }
+  </style>
+</head>
+<body>
+
+<div id="map"></div>
+<div id="info">📍 Detecting your location...</div>
+<div id="warning">⚠️ Roadblock ahead! Rerouting...</div>
+
+<script>
+  const map = L.map('map').setView([20.5937, 78.9629], 5);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors',
+    maxZoom: 19
+  }).addTo(map);
+
+  const userIcon = L.icon({
+    iconUrl: 'https://cdn-icons-png.flaticon.com/512/64/64113.png',
+    iconSize: [40, 40],
+    iconAnchor: [20, 40]
+  });
+
+  let userMarker, userCircle, routeLine;
+  const info = document.getElementById('info');
+  const warningBox = document.getElementById('warning');
+
+  const ORS_API_KEY = "YOUR_API_KEY_HERE";
+
+  // Example destination (you can change this)
+  const destination = [28.6139, 77.2090]; // New Delhi
+
+  async function getRoute(start, end) {
+    const url = `https://api.openrouteservice.org/v2/directions/driving-car?api_key=${ORS_API_KEY}&start=${start[1]},${start[0]}&end=${end[1]},${end[0]}`;
+    const res = await fetch(url);
+    const data = await res.json();
+    const coords = data.features[0].geometry.coordinates.map(c => [c[1], c[0]]);
+
+    // Check for road restrictions or alerts (simplified demo)
+    if (data.features[0].properties.summary.distance > 5000) {
+      showWarning("🚧 Road construction detected. Finding alternate route...");
+    } else {
+      hideWarning();
+    }
+
+    if (routeLine) routeLine.remove();
+    routeLine = L.polyline(coords, { color: 'blue', weight: 5 }).addTo(map);
+  }
+
+  function showWarning(msg) {
+    warningBox.innerText = msg;
+    warningBox.style.display = "block";
+  }
+
+  function hideWarning() {
+    warningBox.style.display = "none";
+  }
+
+  function onLocationFound(e) {
+    const lat = e.coords.latitude;
+    const lon = e.coords.longitude;
+    const accuracy = e.coords.accuracy;
+
+    if (!userMarker) {
+      userMarker = L.marker([lat, lon], { icon: userIcon }).addTo(map);
+      userCircle = L.circle([lat, lon], { radius: accuracy }).addTo(map);
+    } else {
+      userMarker.setLatLng([lat, lon]);
+      userCircle.setLatLng([lat, lon]);
+      userCircle.setRadius(accuracy);
+    }
+
+    map.setView([lat, lon], 15);
+    info.innerHTML = `📍 <b>Live Location</b><br>Lat: ${lat.toFixed(5)}<br>Lon: ${lon.toFixed(5)}<br>Accuracy: ±${accuracy.toFixed(1)} m`;
+
+    // Get route to destination
+    getRoute([lat, lon], destination);
+  }
+
+  function onLocationError(err) {
+    info.innerHTML = "⚠️ Unable to get location: " + err.message;
+  }
+
+  if ("geolocation" in navigator) {
+    navigator.geolocation.watchPosition(onLocationFound, onLocationError, {
+      enableHighAccuracy: true,
+      timeout: 10000,
+      maximumAge: 0
+    });
+  } else {
+    info.innerHTML = "❌ Geolocation not supported.";
+  }
+</script>
+
+</body>
+</html>
